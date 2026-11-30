@@ -60,7 +60,7 @@ button:active{transform:scale(.98);opacity:.9}
 .month-nav{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px}
 .month-nav button{width:46px;padding:10px 0;font-size:1.2rem}
 .month-title{font-size:1.05rem;font-weight:700;text-align:center;flex:1}
-.item{background:var(--card2);border-radius:10px;padding:10px;margin-bottom:8px}
+.item{background:var(--card2);border-radius:10px;padding:10px;margin-bottom:8px; transition: all 0.3s ease;}
 .item-head{display:flex;justify-content:space-between;align-items:flex-start;gap:8px}
 .item-name{font-weight:600}
 .item-sum{font-weight:700;color:var(--accent);white-space:nowrap}
@@ -75,6 +75,13 @@ button:active{transform:scale(.98);opacity:.9}
 .form-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 .form-grid .full{grid-column:1 / -1}
 textarea{resize:vertical;min-height:70px}
+
+/* Подсветка новой смены */
+.item.highlight {
+  border: 2px solid var(--accent);
+  box-shadow: 0 0 12px rgba(76, 201, 240, 0.4);
+  transform: scale(1.02);
+}
 </style>
 </head>
 <body>
@@ -192,6 +199,7 @@ const MONTH_NAMES = ['Январь','Февраль','Март','Апрель','
 let state = { shifts: [], norms: {} };
 let currentMonth = null;
 let editingShiftId = null;
+let highlightedShiftId = null; // ID смены для подсветки
 
 function saveState(){
   localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
@@ -320,12 +328,16 @@ function computeShift(shift){
 }
 
 /* ============================================================
-   СПИСОК СМЕН МЕСЯЦА
+   СПИСОК СМЕН МЕСЯЦА (сортировка по дате и времени)
    ============================================================ */
 function shiftsForMonth(key){
   return state.shifts
     .filter(s => (s.date||'').slice(0,7) === key)
-    .sort((a,b) => (a.date||'').localeCompare(b.date||'') || (a.start||'').localeCompare(b.start||''));
+    .sort((a,b) => {
+      const dateCmp = (a.date||'').localeCompare(b.date||'');
+      if (dateCmp !== 0) return dateCmp;
+      return (a.start||'').localeCompare(b.start||'');
+    });
 }
 
 /* ============================================================
@@ -347,8 +359,11 @@ function renderShift(){
   }else{
     shifts.forEach(s => {
       const c = computeShift(s);
+      const isHighlight = (s.id === highlightedShiftId);
       const el = document.createElement('div');
-      el.className = 'item';
+      el.className = 'item' + (isHighlight ? ' highlight' : '');
+      el.id = 'shift-card-' + s.id; // ID для прокрутки
+      
       el.innerHTML =
         '<div class="item-head">' +
           '<div>' +
@@ -374,6 +389,25 @@ function renderShift(){
   }
 
   renderShiftTotals();
+
+  // Логика прокрутки и снятия подсветки
+  if (highlightedShiftId) {
+    const targetCard = document.getElementById('shift-card-' + highlightedShiftId);
+    if (targetCard) {
+      // Прокручиваем к элементу
+      setTimeout(() => {
+        targetCard.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }, 100);
+      
+      // Убираем подсветку через 2.5 секунды
+      setTimeout(() => {
+        highlightedShiftId = null;
+        if (targetCard) targetCard.classList.remove('highlight');
+      }, 2500);
+    } else {
+      highlightedShiftId = null;
+    }
+  }
 }
 
 function renderShiftTotals(){
@@ -438,11 +472,14 @@ function addShift(){
       s.lunchStart = lunchStart || ''; s.lunchEnd = lunchEnd || '';
       s.note = note;
     }
+    const savedId = editingShiftId;
     editingShiftId = null;
     saveState();
     cancelEdit();
     const mk = date.slice(0,7);
     if(mk !== currentMonth) currentMonth = mk;
+    
+    highlightedShiftId = savedId; // Включаем подсветку
     renderShift();
     return;
   }
@@ -467,6 +504,8 @@ function addShift(){
   if(mk !== currentMonth){
     currentMonth = mk;
   }
+  
+  highlightedShiftId = shift.id; // Включаем подсветку
   renderShift();
 }
 
@@ -564,6 +603,7 @@ function renderHistory(){
     el.style.cursor = 'pointer';
     el.onclick = () => {
       if(editingShiftId) cancelEdit();
+      highlightedShiftId = null;
       currentMonth = key;
       switchTab('shift');
       renderShift();
@@ -622,6 +662,7 @@ function importData(){
       state.norms = parsed.norms && typeof parsed.norms === 'object' ? parsed.norms : {};
       saveState();
       cancelEdit();
+      highlightedShiftId = null;
       renderShift(); renderHistory();
       alert('Импорт завершён. Смен: ' + state.shifts.length);
       fileInput.value = '';
@@ -638,6 +679,7 @@ function clearAll(){
   state = { shifts: [], norms: {} };
   saveState();
   cancelEdit();
+  highlightedShiftId = null;
   renderShift(); renderHistory();
 }
 
@@ -656,6 +698,7 @@ function switchTab(name){
 
 function shiftMonth(delta){
   if(editingShiftId) cancelEdit();
+  highlightedShiftId = null; // Сбрасываем подсветку при смене месяца
   const {year, month} = parseMonthKey(currentMonth);
   const d = new Date(year, month - 1 + delta, 1);
   currentMonth = monthKey(d.getFullYear(), d.getMonth()+1);
@@ -663,6 +706,7 @@ function shiftMonth(delta){
 }
 function goCurrentMonth(){
   if(editingShiftId) cancelEdit();
+  highlightedShiftId = null;
   currentMonth = currentMonthKey();
   renderShift();
 }

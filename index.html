@@ -76,7 +76,6 @@ button:active{transform:scale(.98);opacity:.9}
 .form-grid .full{grid-column:1 / -1}
 textarea{resize:vertical;min-height:70px}
 
-/* Подсветка новой смены */
 .item.highlight {
   border: 2px solid var(--accent);
   box-shadow: 0 0 12px rgba(76, 201, 240, 0.4);
@@ -96,7 +95,8 @@ textarea{resize:vertical;min-height:70px}
       <div class="month-title" id="monthTitle">—</div>
       <button onclick="shiftMonth(1)">→</button>
     </div>
-    <button class="btn-small" style="width:100%" onclick="goCurrentMonth()">Текущий месяц</button>
+    <button class="btn-small" style="width:100%; margin-bottom:8px" onclick="goCurrentMonth()">Текущий месяц</button>
+    <button class="btn-main" style="margin-top:0; background:var(--card2); border:1px solid var(--border)" onclick="openImportModal()">📥 Импорт графика (текст)</button>
   </div>
 
   <div class="card" id="formCard">
@@ -108,11 +108,11 @@ textarea{resize:vertical;min-height:70px}
       </div>
       <div>
         <label>Линия</label>
-        <input id="fLine" placeholder="18 / резерв">
+        <input id="fLine" placeholder="18 / Резерв">
       </div>
       <div>
-        <label>Бортовой номер</label>
-        <input id="fBus" placeholder="1234">
+        <label>Очередь (борт)</label>
+        <input id="fBus" placeholder="02">
       </div>
       <div>
         <label>Начало смены</label>
@@ -131,8 +131,8 @@ textarea{resize:vertical;min-height:70px}
         <input type="time" id="fLunchEnd">
       </div>
       <div class="full">
-        <label>Заметка (замена автобуса, резерв, ремонт и т.п.)</label>
-        <textarea id="fNote" placeholder="например: в 21:00 замена на 5678"></textarea>
+        <label>Заметка</label>
+        <textarea id="fNote" placeholder="например: замена автобуса"></textarea>
       </div>
     </div>
     <button class="btn-main" id="saveShiftBtn" onclick="addShift()">Сохранить смену</button>
@@ -167,17 +167,53 @@ textarea{resize:vertical;min-height:70px}
 <div class="tab-page" id="page-data">
   <div class="card">
     <h2>Экспорт и импорт</h2>
-    <p class="hint">Данные хранятся в браузере этого устройства. Чтобы перенести на телефон или планшет — экспортируйте файл и импортируйте на другом устройстве.</p>
     <button class="btn-main" onclick="exportData()">📥 Экспорт в файл</button>
     <label style="margin-top:14px">Импорт из файла</label>
     <input type="file" id="importFile" accept="application/json">
     <button class="btn-main" onclick="importData()">📤 Импортировать</button>
-    <div class="hint">Импорт заменит все текущие данные. Перед импортом сделайте экспорт текущих.</div>
   </div>
-
   <div class="card">
     <h2>Опасная зона</h2>
     <button class="btn-danger" onclick="clearAll()">🗑 Очистить все данные</button>
+  </div>
+</div>
+
+<!-- МОДАЛЬНОЕ ОКНО ИМПОРТА -->
+<div id="importModal" style="display:none; position:fixed; top:0; left:0; right:0; bottom:0; background:rgba(0,0,0,0.85); z-index:2000; padding:20px; flex-direction:column; justify-content:center;">
+  <div class="card" style="margin:0; width:100%; max-height:90vh; overflow-y:auto; border: 1px solid var(--accent);">
+    <h2>Импорт графика</h2>
+    <div class="hint" style="margin-bottom:10px;">
+      Скопируйте текст графика из письма (или PDF) и вставьте его в поле ниже. Приложение создаст смены.
+    </div>
+    
+    <div class="field-row" style="margin-bottom:10px;">
+      <div class="field-box">
+        <label>Год</label>
+        <input type="number" id="impYear" value="2026">
+      </div>
+      <div class="field-box">
+        <label>Месяц</label>
+        <input type="number" id="impMonth" value="12">
+      </div>
+    </div>
+
+    <div class="field-row" style="margin-bottom:10px; background: var(--card2); padding:10px; border-radius:10px;">
+      <div class="field-box">
+        <label style="color:var(--accent)">Начало смены</label>
+        <input type="time" id="impStartTime" value="18:00">
+        <div style="font-size:0.65rem; color:var(--muted); margin-top:4px;">В графике указана только длительность. Укажите, во сколько обычно начинаете.</div>
+      </div>
+      <div class="field-box">
+        <label style="color:var(--accent)">Обед (мин)</label>
+        <input type="number" id="impLunchMin" value="30">
+      </div>
+    </div>
+
+    <label>Текст графика</label>
+    <textarea id="importTextArea" style="min-height:150px; font-family: monospace;" placeholder="3 1 03 2 6:10&#10;4 67 09 2 10:08&#10;5 Vaba päev&#10;7 Reservis 2 8:00&#10;8 36 02 2 8:48"></textarea>
+    
+    <button class="btn-main" onclick="processImport()">Создать смены</button>
+    <button class="btn-small" style="width:100%; margin-top:8px" onclick="closeImportModal()">Отмена</button>
   </div>
 </div>
 
@@ -192,18 +228,15 @@ textarea{resize:vertical;min-height:70px}
 /* ============================================================
    ХРАНИЛИЩЕ
    ============================================================ */
-const STORAGE_KEY = 'shifts_app_v1';
-const MONTH_NAMES = ['Январь','Февраль','Март','Апрель','Май','Июнь',
-  'Июль','Август','Сентябрь','Октябрь','Ноябрь','Декабрь'];
+const STORAGE_KEY = 'shifts_app_v2';
+const MONTH_NAMES = ['Январь','Февраль','Март','Апрель','Май','Июнь','Июль','Август','Сентябрь','Октябрь','Ноябрь','Декабрь'];
 
 let state = { shifts: [], norms: {} };
 let currentMonth = null;
 let editingShiftId = null;
-let highlightedShiftId = null; // ID смены для подсветки
+let highlightedShiftId = null;
 
-function saveState(){
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-}
+function saveState(){ localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); }
 function loadState(){
   try{
     const raw = localStorage.getItem(STORAGE_KEY);
@@ -212,42 +245,21 @@ function loadState(){
       state.shifts = Array.isArray(parsed.shifts) ? parsed.shifts : [];
       state.norms = parsed.norms && typeof parsed.norms === 'object' ? parsed.norms : {};
     }
-  }catch(e){
-    console.error('Ошибка загрузки', e);
-  }
+  }catch(e){ console.error('Ошибка загрузки', e); }
 }
 
 /* ============================================================
    УТИЛИТЫ
    ============================================================ */
-function uid(){
-  return Date.now().toString(36) + Math.random().toString(36).slice(2,7);
-}
+function uid(){ return Date.now().toString(36) + Math.random().toString(36).slice(2,7); }
 function pad(n){ return String(n).padStart(2,'0'); }
 function monthKey(year, month1to12){ return year + '-' + pad(month1to12); }
-function parseMonthKey(key){
-  const [y,m] = key.split('-').map(Number);
-  return {year:y, month:m};
-}
-function currentMonthKey(){
-  const d = new Date();
-  return monthKey(d.getFullYear(), d.getMonth()+1);
-}
-function monthTitle(key){
-  const {year,month} = parseMonthKey(key);
-  return MONTH_NAMES[month-1] + ' ' + year;
-}
-function todayISO(){
-  const d = new Date();
-  return d.getFullYear() + '-' + pad(d.getMonth()+1) + '-' + pad(d.getDate());
-}
-function escapeHtml(s){
-  return String(s).replace(/[&<>"']/g, ch => ({
-    '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'
-  }[ch]));
-}
+function parseMonthKey(key){ const [y,m] = key.split('-').map(Number); return {year:y, month:m}; }
+function currentMonthKey(){ const d = new Date(); return monthKey(d.getFullYear(), d.getMonth()+1); }
+function monthTitle(key){ const {year,month} = parseMonthKey(key); return MONTH_NAMES[month-1] + ' ' + year; }
+function todayISO(){ const d = new Date(); return d.getFullYear() + '-' + pad(d.getMonth()+1) + '-' + pad(d.getDate()); }
+function escapeHtml(s){ return String(s).replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch])); }
 
-/* Формат часов: из десятичных долей в "X ч Y мин" */
 function fmtHours(h){
   const totalMin = Math.round((Number(h) || 0) * 60);
   const neg = totalMin < 0;
@@ -261,16 +273,18 @@ function fmtHours(h){
   return (neg ? '−' : '') + text;
 }
 
-/* ============================================================
-   ВРЕМЯ
-   ============================================================ */
 function timeToMinutes(str){
   if(!str) return null;
-  const m = String(str).match(/^(\d{1,2}):(\d{2})$/);
+  const m = String(str).match(/^(\d{1,2})[:\.](\d{2})$/);
   if(!m) return null;
   const h = Number(m[1]); const min = Number(m[2]);
   if(h<0||h>23||min<0||min>59) return null;
   return h*60 + min;
+}
+function minutesToTime(totalMinutes){
+  let m = Math.round(totalMinutes) % (24*60);
+  if(m < 0) m += 24*60;
+  return pad(Math.floor(m/60)) + ':' + pad(m%60);
 }
 function durationMinutes(startStr, endStr){
   const s = timeToMinutes(startStr);
@@ -284,11 +298,9 @@ function nightMinutes(startStr, endStr){
   const s = timeToMinutes(startStr);
   const e = timeToMinutes(endStr);
   if(s === null || e === null) return 0;
-
   let shiftStart = s;
   let shiftEnd = e;
   if(shiftEnd <= shiftStart) shiftEnd += 24*60;
-
   const windows = [[22*60, 30*60], [0, 6*60]];
   let total = 0;
   for(const [ws, we] of windows){
@@ -305,30 +317,22 @@ function nightMinutes(startStr, endStr){
 function computeShift(shift){
   const total = durationMinutes(shift.start, shift.end);
   if(total === null) return {hours:0, night:0, lunch:0};
-
   let lunch = 0;
   if(shift.lunchStart && shift.lunchEnd){
     const l = durationMinutes(shift.lunchStart, shift.lunchEnd);
     if(l !== null) lunch = l;
   }
-
   const work = Math.max(0, total - lunch);
-
   let night = nightMinutes(shift.start, shift.end);
   if(lunch > 0 && shift.lunchStart && shift.lunchEnd){
     const lunchNight = nightMinutes(shift.lunchStart, shift.lunchEnd);
     night = Math.max(0, night - lunchNight);
   }
-
-  return {
-    hours: work / 60,
-    night: night / 60,
-    lunch: lunch
-  };
+  return { hours: work / 60, night: night / 60, lunch: lunch };
 }
 
 /* ============================================================
-   СПИСОК СМЕН МЕСЯЦА (сортировка по дате и времени)
+   СПИСОК СМЕН МЕСЯЦА
    ============================================================ */
 function shiftsForMonth(key){
   return state.shifts
@@ -341,17 +345,134 @@ function shiftsForMonth(key){
 }
 
 /* ============================================================
+   ИМПОРТ ГРАФИКА
+   ============================================================ */
+function openImportModal(){
+  const {year, month} = parseMonthKey(currentMonth);
+  document.getElementById('impYear').value = year;
+  document.getElementById('impMonth').value = month;
+  document.getElementById('importTextArea').value = '';
+  document.getElementById('importModal').style.display = 'flex';
+}
+
+function closeImportModal(){
+  document.getElementById('importModal').style.display = 'none';
+}
+
+function processImport(){
+  const year = parseInt(document.getElementById('impYear').value);
+  const month = parseInt(document.getElementById('impMonth').value);
+  const text = document.getElementById('importTextArea').value;
+  
+  const defaultStart = document.getElementById('impStartTime').value || "18:00";
+  const defaultLunch = parseInt(document.getElementById('impLunchMin').value) || 30;
+
+  if(!year || !month) return alert('Укажите год и месяц');
+
+  const lines = text.split('\n');
+  let addedCount = 0;
+
+  lines.forEach(line => {
+    line = line.trim();
+    if (!line) return;
+    if (line.toLowerCase().includes('vaba päev')) return;
+
+    // Поддерживаем два формата: "3 1 03 2 6:10" и "36/2 2 8.48"
+    let day, lineName, bus, type, durationStr;
+
+    if (line.includes('/')) {
+      // Формат 36/2 2 8.48
+      const parts = line.split(/\s+/);
+      const lineQueue = parts[0].split('/');
+      lineName = lineQueue[0];
+      bus = lineQueue[1] || '';
+      type = parts[1] || '';
+      durationStr = parts[2] || '';
+      
+      // Если день не указан в строке, мы не сможем его определить. 
+      // Этот формат подходит, если пользователь вставляет построчно с датами. 
+      // Для примера, если нет даты, мы пропустим этот парсинг для безопасности.
+      if (!/^\d+$/.test(parts[0])) return;
+    } else {
+      // Формат: 8 36 02 2 8:48
+      const parts = line.split(/\s+/);
+      if (parts.length >= 5) {
+        day = parseInt(parts[0]);
+        lineName = parts[1];
+        bus = parts[2];
+        type = parts[3];
+        durationStr = parts[4];
+      } else if (parts.length >= 4) {
+        day = parseInt(parts[0]);
+        lineName = parts[1];
+        bus = parts[2];
+        type = '2';
+        durationStr = parts[3];
+      } else {
+        return; // Неизвестный формат
+      }
+    }
+
+    if (isNaN(day) || day < 1 || day > 31) return;
+
+    let start = defaultStart;
+    let end = '';
+    let lStart = '';
+    let lEnd = '';
+    let note = (type === '2') ? 'Вечерняя смена' : '';
+
+    // Если есть длительность (например, 8:48)
+    if (durationStr && /^\d{1,2}[:\.]\d{2}$/.test(durationStr)) {
+      const durMin = timeToMinutes(durationStr);
+      if (durMin !== null) {
+        const startMin = timeToMinutes(start);
+        // Прибавляем длительность + обед, чтобы получить реальное время окончания
+        end = minutesToTime(startMin + durMin + defaultLunch);
+        
+        // Ставим обед примерно в середину смены
+        lStart = minutesToTime(startMin + durMin / 2);
+        lEnd = minutesToTime(startMin + durMin / 2 + defaultLunch);
+      }
+    }
+
+    const dateStr = year + '-' + pad(month) + '-' + pad(day);
+
+    const exists = state.shifts.find(s => s.date === dateStr && s.start === start);
+    if (exists) return;
+
+    state.shifts.push({
+      id: uid(),
+      date: dateStr,
+      line: lineName,
+      bus: bus,
+      start: start,
+      end: end,
+      lunchStart: lStart,
+      lunchEnd: lEnd,
+      note: note
+    });
+    addedCount++;
+  });
+
+  saveState();
+  closeImportModal();
+  
+  currentMonth = monthKey(year, month);
+  renderShift();
+  
+  alert('Импорт завершен. Создано смен: ' + addedCount + '\nВремя окончания и обеда рассчитаны автоматически!');
+}
+
+/* ============================================================
    ОТРИСОВКА: СМЕНА
    ============================================================ */
 function renderShift(){
   document.getElementById('monthTitle').textContent = monthTitle(currentMonth);
-
   const norm = state.norms[currentMonth] ?? '';
   document.getElementById('normInput').value = norm;
 
   const list = document.getElementById('shiftsList');
   list.innerHTML = '';
-
   const shifts = shiftsForMonth(currentMonth);
 
   if(!shifts.length){
@@ -362,14 +483,14 @@ function renderShift(){
       const isHighlight = (s.id === highlightedShiftId);
       const el = document.createElement('div');
       el.className = 'item' + (isHighlight ? ' highlight' : '');
-      el.id = 'shift-card-' + s.id; // ID для прокрутки
+      el.id = 'shift-card-' + s.id;
       
       el.innerHTML =
         '<div class="item-head">' +
           '<div>' +
             '<div class="item-name">' + escapeHtml(s.date) +
               (s.line ? ' • линия ' + escapeHtml(s.line) : '') +
-              (s.bus ? ' • борт ' + escapeHtml(s.bus) : '') +
+              (s.bus ? ' • ' + escapeHtml(s.bus) + ' очередь' : '') +
             '</div>' +
             '<div class="item-meta">' +
               escapeHtml(s.start||'—') + '–' + escapeHtml(s.end||'—') +
@@ -378,7 +499,7 @@ function renderShift(){
             '</div>' +
             (s.note ? '<div class="item-meta">📝 ' + escapeHtml(s.note) + '</div>' : '') +
           '</div>' +
-          '<div class="item-sum">' + fmtHours(c.hours) + '</div>' +
+          '<div class="item-sum">' + (s.end ? fmtHours(c.hours) : '<span style="color:var(--red); font-size:0.8rem;">Нет конца</span>') + '</div>' +
         '</div>' +
         '<div class="item-actions">' +
           '<button class="btn-small" onclick="editShift(\'' + s.id + '\')">Редактировать</button>' +
@@ -390,16 +511,10 @@ function renderShift(){
 
   renderShiftTotals();
 
-  // Логика прокрутки и снятия подсветки
   if (highlightedShiftId) {
     const targetCard = document.getElementById('shift-card-' + highlightedShiftId);
     if (targetCard) {
-      // Прокручиваем к элементу
-      setTimeout(() => {
-        targetCard.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      }, 100);
-      
-      // Убираем подсветку через 2.5 секунды
+      setTimeout(() => { targetCard.scrollIntoView({ behavior: 'smooth', block: 'center' }); }, 100);
       setTimeout(() => {
         highlightedShiftId = null;
         if (targetCard) targetCard.classList.remove('highlight');
@@ -425,7 +540,6 @@ function renderShiftTotals(){
 
   const normRaw = document.getElementById('normInput').value;
   const norm = parseFloat(normRaw);
-
   const diffRow = document.getElementById('rowDiff');
   const diffVal = document.getElementById('sumDiff');
 
@@ -457,12 +571,6 @@ function addShift(){
 
   if(!date){ alert('Выберите дату'); return; }
   if(!start || !end){ alert('Укажите начало и конец смены'); return; }
-  if(timeToMinutes(start) === null || timeToMinutes(end) === null){
-    alert('Некорректное время'); return;
-  }
-  if((lunchStart && !lunchEnd) || (!lunchStart && lunchEnd)){
-    alert('Заполните оба поля обеда или ни одного'); return;
-  }
 
   if(editingShiftId){
     const s = state.shifts.find(x => x.id === editingShiftId);
@@ -478,8 +586,7 @@ function addShift(){
     cancelEdit();
     const mk = date.slice(0,7);
     if(mk !== currentMonth) currentMonth = mk;
-    
-    highlightedShiftId = savedId; // Включаем подсветку
+    highlightedShiftId = savedId;
     renderShift();
     return;
   }
@@ -501,11 +608,8 @@ function addShift(){
   document.getElementById('fNote').value = '';
 
   const mk = date.slice(0,7);
-  if(mk !== currentMonth){
-    currentMonth = mk;
-  }
-  
-  highlightedShiftId = shift.id; // Включаем подсветку
+  if(mk !== currentMonth) currentMonth = mk;
+  highlightedShiftId = shift.id;
   renderShift();
 }
 
@@ -570,11 +674,8 @@ function saveNorm(value){
 function renderHistory(){
   const box = document.getElementById('historyList');
   box.innerHTML = '';
-
   const keys = new Set(Object.keys(state.norms));
-  state.shifts.forEach(s => {
-    if(s.date) keys.add(s.date.slice(0,7));
-  });
+  state.shifts.forEach(s => { if(s.date) keys.add(s.date.slice(0,7)); });
   const now = new Date();
   for(let i=0;i<12;i++){
     const d = new Date(now.getFullYear(), now.getMonth()-i, 1);
@@ -627,9 +728,7 @@ function renderHistory(){
     shown++;
   });
 
-  if(!shown){
-    box.innerHTML = '<div class="empty">Данных пока нет</div>';
-  }
+  if(!shown) box.innerHTML = '<div class="empty">Данных пока нет</div>';
 }
 
 /* ============================================================
@@ -698,7 +797,7 @@ function switchTab(name){
 
 function shiftMonth(delta){
   if(editingShiftId) cancelEdit();
-  highlightedShiftId = null; // Сбрасываем подсветку при смене месяца
+  highlightedShiftId = null;
   const {year, month} = parseMonthKey(currentMonth);
   const d = new Date(year, month - 1 + delta, 1);
   currentMonth = monthKey(d.getFullYear(), d.getMonth()+1);

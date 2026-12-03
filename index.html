@@ -101,6 +101,12 @@ textarea{resize:vertical;min-height:70px}
 
   <div class="card" id="formCard">
     <h2 id="formTitle">Добавить смену</h2>
+    
+    <!-- Кнопка вставки -->
+    <button class="btn-small" style="width:100%; margin-bottom:10px; background:var(--card); border:1px dashed var(--accent); color:var(--accent);" onclick="pasteShift()">
+      📋 Вставить скопированную смену
+    </button>
+
     <div class="form-grid">
       <div class="full">
         <label>Дата</label>
@@ -228,13 +234,14 @@ textarea{resize:vertical;min-height:70px}
 /* ============================================================
    ХРАНИЛИЩЕ
    ============================================================ */
-const STORAGE_KEY = 'shifts_app_v1';
+const STORAGE_KEY = 'shifts_app_v1'; // ВАЖНО: v1, чтобы данные не пропали
 const MONTH_NAMES = ['Январь','Февраль','Март','Апрель','Май','Июнь','Июль','Август','Сентябрь','Октябрь','Ноябрь','Декабрь'];
 
 let state = { shifts: [], norms: {} };
 let currentMonth = null;
 let editingShiftId = null;
 let highlightedShiftId = null;
+let copiedShift = null; // Сюда сохраняется скопированная смена
 
 function saveState(){ localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); }
 function loadState(){
@@ -345,6 +352,46 @@ function shiftsForMonth(key){
 }
 
 /* ============================================================
+   КОПИРОВАНИЕ И ВСТАВКА
+   ============================================================ */
+function copyShift(id) {
+  const s = state.shifts.find(x => x.id === id);
+  if (!s) return;
+  
+  // Копируем все поля, кроме ID и даты (дату выберет пользователь)
+  copiedShift = {
+    line: s.line,
+    bus: s.bus,
+    start: s.start,
+    end: s.end,
+    lunchStart: s.lunchStart,
+    lunchEnd: s.lunchEnd,
+    note: s.note
+  };
+  
+  // Показываем визуальное подтверждение (подсвечиваем кнопку)
+  alert('Смена скопирована! Перейдите в нужный месяц, выберите дату в форме и нажмите "📋 Вставить скопированную смену".');
+}
+
+function pasteShift() {
+  if (!copiedShift) {
+    alert('Вы еще ничего не скопировали. Найдите нужную смену в списке и нажмите у неё кнопку "Копировать".');
+    return;
+  }
+  
+  document.getElementById('fLine').value = copiedShift.line || '';
+  document.getElementById('fBus').value = copiedShift.bus || '';
+  document.getElementById('fStart').value = copiedShift.start || '';
+  document.getElementById('fEnd').value = copiedShift.end || '';
+  document.getElementById('fLunchStart').value = copiedShift.lunchStart || '';
+  document.getElementById('fLunchEnd').value = copiedShift.lunchEnd || '';
+  document.getElementById('fNote').value = copiedShift.note || '';
+  
+  // Прокручиваем к форме, чтобы пользователь видел, что данные вставились
+  document.getElementById('formCard').scrollIntoView({behavior:'smooth', block:'start'});
+}
+
+/* ============================================================
    ИМПОРТ ГРАФИКА
    ============================================================ */
 function openImportModal(){
@@ -377,24 +424,17 @@ function processImport(){
     if (!line) return;
     if (line.toLowerCase().includes('vaba päev')) return;
 
-    // Поддерживаем два формата: "3 1 03 2 6:10" и "36/2 2 8.48"
     let day, lineName, bus, type, durationStr;
 
     if (line.includes('/')) {
-      // Формат 36/2 2 8.48
       const parts = line.split(/\s+/);
       const lineQueue = parts[0].split('/');
       lineName = lineQueue[0];
       bus = lineQueue[1] || '';
       type = parts[1] || '';
       durationStr = parts[2] || '';
-      
-      // Если день не указан в строке, мы не сможем его определить. 
-      // Этот формат подходит, если пользователь вставляет построчно с датами. 
-      // Для примера, если нет даты, мы пропустим этот парсинг для безопасности.
       if (!/^\d+$/.test(parts[0])) return;
     } else {
-      // Формат: 8 36 02 2 8:48
       const parts = line.split(/\s+/);
       if (parts.length >= 5) {
         day = parseInt(parts[0]);
@@ -409,7 +449,7 @@ function processImport(){
         type = '2';
         durationStr = parts[3];
       } else {
-        return; // Неизвестный формат
+        return;
       }
     }
 
@@ -421,22 +461,17 @@ function processImport(){
     let lEnd = '';
     let note = (type === '2') ? 'Вечерняя смена' : '';
 
-    // Если есть длительность (например, 8:48)
     if (durationStr && /^\d{1,2}[:\.]\d{2}$/.test(durationStr)) {
       const durMin = timeToMinutes(durationStr);
       if (durMin !== null) {
         const startMin = timeToMinutes(start);
-        // Прибавляем длительность + обед, чтобы получить реальное время окончания
         end = minutesToTime(startMin + durMin + defaultLunch);
-        
-        // Ставим обед примерно в середину смены
         lStart = minutesToTime(startMin + durMin / 2);
         lEnd = minutesToTime(startMin + durMin / 2 + defaultLunch);
       }
     }
 
     const dateStr = year + '-' + pad(month) + '-' + pad(day);
-
     const exists = state.shifts.find(s => s.date === dateStr && s.start === start);
     if (exists) return;
 
@@ -456,11 +491,9 @@ function processImport(){
 
   saveState();
   closeImportModal();
-  
   currentMonth = monthKey(year, month);
   renderShift();
-  
-  alert('Импорт завершен. Создано смен: ' + addedCount + '\nВремя окончания и обеда рассчитаны автоматически!');
+  alert('Импорт завершен. Создано смен: ' + addedCount);
 }
 
 /* ============================================================
@@ -503,6 +536,7 @@ function renderShift(){
         '</div>' +
         '<div class="item-actions">' +
           '<button class="btn-small" onclick="editShift(\'' + s.id + '\')">Редактировать</button>' +
+          '<button class="btn-small" onclick="copyShift(\'' + s.id + '\')" style="color:var(--accent); border-color:var(--accent)">Копировать</button>' +
           '<button class="btn-small" onclick="deleteShift(\'' + s.id + '\')">Удалить</button>' +
         '</div>';
       list.appendChild(el);

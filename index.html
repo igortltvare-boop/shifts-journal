@@ -62,9 +62,13 @@ button:active{transform:scale(.98);opacity:.9}
 .form-grid .full{grid-column:1 / -1}
 textarea{resize:vertical;min-height:70px}
 .item.highlight{border:2px solid var(--accent);box-shadow:0 0 12px rgba(76,201,240,0.4);transform:scale(1.02);}
+
+/* Мини-календарь */
 .mini-cal{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;margin-bottom:10px;}
+.mini-weekday{text-align:center;font-size:0.7rem;color:var(--muted);font-weight:bold;margin-bottom:2px;}
 .mini-day{text-align:center;padding:6px 2px;border-radius:6px;font-size:0.85rem;font-weight:600;background:rgba(231,76,60,0.15);color:var(--red);border:1px solid transparent;}
 .mini-day.work{background:rgba(46,204,113,0.15);color:var(--green);}
+.mini-day.empty{background:transparent;border:none;}
 </style>
 </head>
 <body>
@@ -78,7 +82,9 @@ textarea{resize:vertical;min-height:70px}
       <div class="month-title" id="monthTitle">—</div>
       <button onclick="shiftMonth(1)">→</button>
     </div>
+    
     <div class="mini-cal" id="miniCalendar"></div>
+    
     <button class="btn-small" style="width:100%" onclick="goCurrentMonth()">Текущий месяц</button>
   </div>
 
@@ -237,10 +243,30 @@ function renderCalendar(){
   box.innerHTML = '';
   const {year, month} = parseMonthKey(currentMonth);
   const daysInMonth = new Date(year, month, 0).getDate();
-  const shifts = shiftsForMonth(currentMonth);
   
+  const shifts = shiftsForMonth(currentMonth);
   const workDays = new Set();
   shifts.forEach(s => { if(s.date) workDays.add(parseInt(s.date.slice(8,10))); });
+
+  // Заголовки дней недели
+  const weekdays = ['Пн','Вт','Ср','Чт','Пт','Сб','Вс'];
+  weekdays.forEach(wd => {
+    const el = document.createElement('div');
+    el.className = 'mini-weekday';
+    el.textContent = wd;
+    box.appendChild(el);
+  });
+
+  // Вычисляем первый день недели (Пн=1, Вс=7)
+  let firstDay = new Date(year, month-1, 1).getDay();
+  if(firstDay === 0) firstDay = 7; 
+  
+  // Пустые ячейки для отступов
+  for(let i=1; i<firstDay; i++){
+    const empty = document.createElement('div');
+    empty.className = 'mini-day empty';
+    box.appendChild(empty);
+  }
 
   for(let day=1; day<=daysInMonth; day++){
     const el = document.createElement('div');
@@ -287,7 +313,6 @@ function setAlarm(id) {
   if(endM > 59) { endM = 59; endH = alarmH + 1; }
   const endTimeStr = dateClean + 'T' + pad(endH) + pad(endM) + '00';
 
-  // Текст, как ты просил
   const textTitle = 'Сегодня начало смены в ' + s.start;
   const textDetails = 'Маршрут ' + (s.line||'') + '/' + (s.bus||'');
   

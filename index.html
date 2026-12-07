@@ -11,7 +11,7 @@
   --bg:#0f0f1a; --card:#1a1a2e; --card2:#22223a;
   --accent:#4cc9f0; --accent2:#7209b7;
   --text:#e8e8e8; --muted:#a0a0b0;
-  --green:#2ecc71; --red:#e74c3c;
+  --green:#2ecc71; --red:#e74c3c; --yellow:#f1c40f;
   --border:#2a2a40;
 }
 *{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
@@ -62,6 +62,9 @@ button:active{transform:scale(.98);opacity:.9}
 .form-grid .full{grid-column:1 / -1}
 textarea{resize:vertical;min-height:70px}
 .item.highlight{border:2px solid var(--accent);box-shadow:0 0 12px rgba(76,201,240,0.4);transform:scale(1.02);}
+.mini-cal{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;margin-bottom:10px;}
+.mini-day{text-align:center;padding:6px 2px;border-radius:6px;font-size:0.85rem;font-weight:600;background:rgba(231,76,60,0.15);color:var(--red);border:1px solid transparent;}
+.mini-day.work{background:rgba(46,204,113,0.15);color:var(--green);}
 </style>
 </head>
 <body>
@@ -75,16 +78,13 @@ textarea{resize:vertical;min-height:70px}
       <div class="month-title" id="monthTitle">—</div>
       <button onclick="shiftMonth(1)">→</button>
     </div>
+    <div class="mini-cal" id="miniCalendar"></div>
     <button class="btn-small" style="width:100%" onclick="goCurrentMonth()">Текущий месяц</button>
   </div>
 
   <div class="card" id="formCard">
     <h2 id="formTitle">Добавить смену</h2>
-    
-    <button class="btn-small" style="width:100%; margin-bottom:10px; background:var(--card); border:1px dashed var(--accent); color:var(--accent);" onclick="pasteShift()">
-      📋 Вставить скопированную смену
-    </button>
-
+    <button class="btn-small" style="width:100%; margin-bottom:10px; background:var(--card); border:1px dashed var(--accent); color:var(--accent);" onclick="pasteShift()">📋 Вставить скопированную смену</button>
     <div class="form-grid">
       <div class="full"><label>Дата</label><input type="date" id="fDate"></div>
       <div><label>Линия</label><input id="fLine" placeholder="18 / Резерв"></div>
@@ -232,6 +232,25 @@ function shiftsForMonth(key){
     });
 }
 
+function renderCalendar(){
+  const box = document.getElementById('miniCalendar');
+  box.innerHTML = '';
+  const {year, month} = parseMonthKey(currentMonth);
+  const daysInMonth = new Date(year, month, 0).getDate();
+  const shifts = shiftsForMonth(currentMonth);
+  
+  const workDays = new Set();
+  shifts.forEach(s => { if(s.date) workDays.add(parseInt(s.date.slice(8,10))); });
+
+  for(let day=1; day<=daysInMonth; day++){
+    const el = document.createElement('div');
+    const isWork = workDays.has(day);
+    el.className = 'mini-day' + (isWork ? ' work' : '');
+    el.textContent = day;
+    box.appendChild(el);
+  }
+}
+
 function copyShift(id) {
   const s = state.shifts.find(x => x.id === id);
   if (!s) return;
@@ -251,10 +270,42 @@ function pasteShift() {
   document.getElementById('formCard').scrollIntoView({behavior:'smooth', block:'start'});
 }
 
+function setAlarm(id) {
+  const s = state.shifts.find(x => x.id === id);
+  if(!s || !s.start) { alert('В смене не указано время начала.'); return; }
+  
+  const startMins = timeToMinutes(s.start);
+  let alarmMins = startMins - 120;
+  if(alarmMins < 0) alarmMins += 24*60;
+  
+  const alarmH = Math.floor(alarmMins / 60);
+  const alarmM = alarmMins % 60;
+  
+  const dateClean = s.date.replace(/-/g, '');
+  const startTimeStr = dateClean + 'T' + pad(alarmH) + pad(alarmM) + '00';
+  let endM = alarmM + 15; let endH = alarmH;
+  if(endM > 59) { endM = 59; endH = alarmH + 1; }
+  const endTimeStr = dateClean + 'T' + pad(endH) + pad(endM) + '00';
+
+  // Текст, как ты просил
+  const textTitle = 'Сегодня начало смены в ' + s.start;
+  const textDetails = 'Маршрут ' + (s.line||'') + '/' + (s.bus||'');
+  
+  const title = encodeURIComponent(textTitle);
+  const details = encodeURIComponent(textDetails);
+  
+  const gcalUrl = `https://calendar.google.com/calendar/render?action=TEMPLATE&text=${title}&dates=${startTimeStr}/${endTimeStr}&details=${details}`;
+  
+  navigator.clipboard.writeText(textTitle + '. ' + textDetails).catch(()=>{});
+  window.open(gcalUrl, '_blank');
+}
+
 function renderShift(){
   document.getElementById('monthTitle').textContent = monthTitle(currentMonth);
   const norm = state.norms[currentMonth] ?? '';
   document.getElementById('normInput').value = norm;
+
+  renderCalendar();
 
   const list = document.getElementById('shiftsList');
   list.innerHTML = '';
@@ -282,6 +333,7 @@ function renderShift(){
         '<div class="item-actions">' +
           '<button class="btn-small" onclick="editShift(\'' + s.id + '\')">Редактировать</button>' +
           '<button class="btn-small" onclick="copyShift(\'' + s.id + '\')" style="color:var(--accent); border-color:var(--accent)">Копировать</button>' +
+          '<button class="btn-small" onclick="setAlarm(\'' + s.id + '\')" style="color:var(--yellow); border-color:var(--yellow)">🔔 Будильник</button>' +
           '<button class="btn-small" onclick="deleteShift(\'' + s.id + '\')">Удалить</button>' +
         '</div>';
       list.appendChild(el);
